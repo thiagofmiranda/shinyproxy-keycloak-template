@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(docker compose *)",
+      "Bash(docker exec *)",
+      "Bash(export MSYS_NO_PATHCONV=1)",
+      "Bash(docker build *)",
+      "Bash(docker rm *)",
+      "Bash(docker run *)",
+      "Bash(docker volume *)",
+      "Bash(curl -s -o /dev/null -D - http://localhost:8081/)",
+      "Bash(curl -s -o /dev/null -D - \"http://localhost:8081/login/oauth2/authorization/shinyproxy\")",
+      "Bash([ -f \"$f\" ])"
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+proxy:
+  title: Dashboard Portal
+  logo-url: https://www.openanalytics.eu/shinyproxy/logo.png
+  landing-page: /
+  port: 8080
+  hide-navbar: false
+
+  # -------------------------------------------------------
+  # Authentication via Keycloak (OpenID Connect)
+  # -------------------------------------------------------
+  authentication: openid
+  openid:
+    # auth-url and logout-url are opened in BROWSER -> use PUBLIC_HOST
+    auth-url: ${PUBLIC_SCHEME:http}://${PUBLIC_HOST:localhost}:${KEYCLOAK_PORT:8080}/realms/shinyproxy/protocol/openid-connect/auth
+    logout-url: ${PUBLIC_SCHEME:http}://${PUBLIC_HOST:localhost}:${KEYCLOAK_PORT:8080}/realms/shinyproxy/protocol/openid-connect/logout?client_id=shinyproxy&post_logout_redirect_uri=${PUBLIC_SCHEME:http}://${PUBLIC_HOST:localhost}:${SHINYPROXY_PORT:8081}
+    # token-url and jwks-url are called by SERVER -> use internal "keycloak" name
+    token-url: http://keycloak:8080/realms/shinyproxy/protocol/openid-connect/token
+    jwks-url: http://keycloak:8080/realms/shinyproxy/protocol/openid-connect/certs
+    client-id: shinyproxy
+    client-secret: ${OIDC_CLIENT_SECRET:shinyproxy-secret}
+    username-attribute: preferred_username
+    # Flat claim with realm roles (mapped by Keycloak's realm-role mapper).
+    # ShinyProxy compares these against "access-groups" in each spec.
+    roles-claim: roles
+
+  # Capture stdout/stderr of each app container (persists after crash).
+  # Essential for debugging app crashes.
+  container-log-path: /opt/shinyproxy/container-logs
+
+  # -------------------------------------------------------
+  # Backend: Docker
+  # -------------------------------------------------------
+  container-backend: docker
+  docker:
+    internal-networking: true
+    container-network: sp-network
+
+  # -------------------------------------------------------
+  # Available Dashboards
+  # Each "spec" is a dashboard. The image must exist locally
+  # (e.g., docker build -t hello-app ./apps/hello-app).
+  # -------------------------------------------------------
+  specs:
+    - id: hello-app
+      display-name: Hello Shiny
+      description: Minimal R/Shiny example dashboard
+      container-image: hello-app
+      container-network: sp-network
+      port: 3838
+
+server:
+  forward-headers-strategy: native
+
+logging:
+  file:
+    name: /var/log/shinyproxy.log

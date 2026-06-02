@@ -1,0 +1,98 @@
+services:
+  # =========================================================================
+  # Postgres: Keycloak database
+  # =========================================================================
+  postgres:
+    image: postgres:${POSTGRES_VERSION}
+    container_name: keycloak-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - sp-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # =========================================================================
+  # Keycloak: Authentication / SSO
+  #   Admin console: ${PUBLIC_SCHEME}://${PUBLIC_HOST}:${KEYCLOAK_PORT}
+  #   Realm "shinyproxy" and test user are imported on first startup.
+  # =========================================================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
+    container_name: keycloak
+    command: start-dev --import-realm
+    environment:
+      # Initial admin (Keycloak 26+)
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      # Database
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      # Hostname: public URL (frontend) uses PUBLIC_HOST; ShinyProxy accesses
+      # the backchannel (token/jwks) via internal "keycloak" name. Dynamic
+      # backchannel allows this difference without breaking token issuer.
+      KC_HOSTNAME: ${PUBLIC_SCHEME}://${PUBLIC_HOST}:${KEYCLOAK_PORT}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${KEYCLOAK_PORT}:8080"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sp-network
+    restart: unless-stopped
+
+  # =========================================================================
+  # ShinyProxy: Dashboard deployment platform
+  #   Application: ${PUBLIC_SCHEME}://${PUBLIC_HOST}:${SHINYPROXY_PORT}
+  #   Spawns 1 container per user session via Docker socket.
+  # =========================================================================
+  shinyproxy:
+    image: openanalytics/shinyproxy:${SHINYPROXY_VERSION}
+    container_name: shinyproxy
+    # Image 3.2.x runs as non-root (uid 1001) but needs Docker socket (root).
+    # Running as root allows ShinyProxy to spawn dashboard containers.
+    user: root
+    ports:
+      - "${SHINYPROXY_PORT}:8080"
+    environment:
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      KEYCLOAK_PORT: ${KEYCLOAK_PORT}
+      SHINYPROXY_PORT: ${SHINYPROXY_PORT}
+      PUBLIC_HOST: ${PUBLIC_HOST}
+      PUBLIC_SCHEME: ${PUBLIC_SCHEME}
+    volumes:
+      - ./shinyproxy/application.yml:/opt/shinyproxy/application.yml:ro
+      # Capture stdout/stderr of each dashboard container (persist after crash).
+      - ./logs/container-logs:/opt/shinyproxy/container-logs
+      # Docker socket: ShinyProxy uses this to spawn containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - keycloak
+    networks:
+      - sp-network
+    restart: unless-stopped
+
+networks:
+  # Shared network. ShinyProxy needs dashboard containers on this network to reach them by name.
+  sp-network:
+    name: sp-network
+    driver: bridge
+
+volumes:
+  postgres-data:
+
